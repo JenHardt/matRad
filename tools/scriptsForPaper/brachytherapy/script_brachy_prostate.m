@@ -53,9 +53,9 @@ pln.propStf.template.type       = 'checkerboard';
 
 pln.propDoseCalc.engine            = 'TG43';
 pln.propDoseCalc.TG43approximation = '2D';
-pln.propDoseCalc.doseGrid.resolution.x = 5;
-pln.propDoseCalc.doseGrid.resolution.y = 5;
-pln.propDoseCalc.doseGrid.resolution.z = 5;
+pln.propDoseCalc.doseGrid.resolution.x = 3;
+pln.propDoseCalc.doseGrid.resolution.y = 3;
+pln.propDoseCalc.doseGrid.resolution.z = 3;
 
 pln.propOpt.optimizer = 'IPOPT';
 

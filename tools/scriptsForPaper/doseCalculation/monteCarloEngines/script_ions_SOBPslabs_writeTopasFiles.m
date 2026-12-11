@@ -5,7 +5,7 @@ matRad_rc;
 matRad_cfg = MatRad_Config.instance();
 
 ions = {'helium','carbon','oxygen'};
-numHistoriesDirect = 1e6;
+numHistoriesDirect = 5e7;
 
 for i = 1:numel(ions)
     %% Load the plan optimized in analyticalEngines/script_ions_SOBPslabs_analytical.m
@@ -20,6 +20,9 @@ for i = 1:numel(ions)
     if isfield(pln.propDoseCalc,'engine')
         pln.propDoseCalc = rmfield(pln.propDoseCalc,'engine');
     end
+    pln.propDoseCalc.materialConverter.loadConverterFromFile     = true;
+    pln.propDoseCalc.infilenames.matConv_Schneider_loadFromFile  = 'TOPAS_SchneiderConverter_matRadHLUT.txt.in';
+
 
     %% Save the plan information for the run/read scripts
     save(fullfile(mainDir,'planInfo.mat'),'ct','cst','pln','stf','w','numHistoriesDirect');
@@ -34,6 +37,7 @@ for i = 1:numel(ions)
     engineTopasWrite.numHistoriesDirect = numHistoriesDirect;
     engineTopasWrite.externalCalculation = 'write';
     engineTopasWrite.scorer.reportQuantity = {'Sum'};
+    engineTopasWrite.numOfRuns = 10;
 
     resultTopasWrite = engineTopasWrite.calcDoseForward(ct,cst,stf,w);
     movefile(fullfile(resultTopasWrite.meta.TOPASworkingDir,'*'),topasWorkingDir);

@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `matRad_MCemittanceBaseData` supports oxygen ions. This is provisional: the mean energy uses the carbon range-energy relation scaled by the A/Z^2 ratio (0.75), and the energy spread uses the carbon w50-to-sigma factor. It agrees with the TOPAS-calibrated generic oxygen machine within -2.2/+0.4 % in energy for R80 >= 30 mm
+- `matRad_TopasMCEngine` has new properties `emRangeMin` (default 100 eV), `emRangeMax` (default 9500 MeV) and `emBinsPerDecade` (default 20), which set the energy range and binning of the TOPAS EM tables (`Ph/Default/EMRangeMin`, `EMRangeMax`, `EMBinsPerDecade`). Leave a property empty to keep the TOPAS default
+
+### Fixed
+
+- `matRad_MCemittanceBaseData`: the range straggling of carbon and helium ions was computed with the proton straggling constant. The constant is now scaled by Z^2/A^2, so ion beams get less straggling and a larger fitted energy spread in Monte Carlo base data
+- `matRad_TopasMCEngine`: helium beams above 125 MeV/u had ranges that were too short. TOPAS builds its EM tables only up to 500 MeV total kinetic energy by default, and the engine now extends them to 9500 MeV
+
 ## 3.2.3 - 2026-07-11
 
 ### Added

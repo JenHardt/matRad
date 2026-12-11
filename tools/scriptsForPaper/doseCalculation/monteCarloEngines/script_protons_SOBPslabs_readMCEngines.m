@@ -90,7 +90,7 @@ title('Optimized proton SOBP with entrance slabs: depth dose along the central b
 legend('show','Location','northwest');
 
 %% Plot the 2D dose distributions side by side for comparison
-doseWindow = [0 max(cellfun(@(d) max(d(:)),doses))];
+doseWindow = [0 2.5];
 
 figure('Name','MC engine comparison: SOBP slabs dose distributions','Color','w');
 for i = 1:nEngines

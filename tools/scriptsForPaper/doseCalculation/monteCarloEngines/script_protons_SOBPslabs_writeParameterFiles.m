@@ -17,7 +17,7 @@ if isfield(pln.propDoseCalc,'engine')
     pln.propDoseCalc = rmfield(pln.propDoseCalc,'engine');
 end
 
-numHistoriesDirect = 1e6;
+numHistoriesDirect = 5e7;
 
 %% Save the plan information for the run/read scripts
 planFile = fullfile(mainDir,'planInfo.mat');
@@ -30,17 +30,19 @@ if ~isfolder(topasWorkingDir)
 end
 
 pln.propDoseCalc.materialConverter.loadConverterFromFile     = true;
-pln.propDoseCalc.infilenames.matConv_Schneider_loadFromFile  = 'TOPAS_SchneiderConverter_MCsquareDensity.txt.in';
+pln.propDoseCalc.infilenames.matConv_Schneider_loadFromFile  = 'TOPAS_SchneiderConverter_matRadHLUT.txt.in';
 
 engineTopasWrite = DoseEngines.matRad_TopasMCEngine(pln);
 engineTopasWrite.numHistoriesDirect = numHistoriesDirect;
 engineTopasWrite.externalCalculation = 'write';
 engineTopasWrite.scorer.reportQuantity = {'Sum'};
+engineTopasWrite.numOfRuns = 10;
 
 resultTopasWrite = engineTopasWrite.calcDoseForward(ct,cst,stf,w);
 movefile(fullfile(resultTopasWrite.meta.TOPASworkingDir,'*'),topasWorkingDir);
 
 %% MCsquare: write input files
+pln.propDoseCalc.infilenames.matConv_Schneider_loadFromFile  = 'TOPAS_SchneiderConverter_MCsquareDensity.txt.in';
 mcSquareWorkingDir = fullfile(mainDir,'MCsquare');
 if ~isfolder(mcSquareWorkingDir)
     mkdir(mcSquareWorkingDir);
@@ -61,7 +63,7 @@ end
 engineFredWrite = DoseEngines.matRad_ParticleFREDEngine(pln);
 engineFredWrite.HUtable = 'matRad_MCsquareDensity_FredMaterialConverter';
 engineFredWrite.workingDir = fredWorkingDir;
-engineFredWrite.numHistoriesDirect = numHistoriesDirect;
+engineFredWrite.numHistoriesDirect = numHistoriesDirect*10;
 engineFredWrite.externalCalculation = 'write';
 engineFredWrite.primaryMass = 1;
 engineFredWrite.calcDoseForward(ct,cst,stf,w);

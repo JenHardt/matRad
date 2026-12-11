@@ -25,13 +25,21 @@ for i = 1:numel(ions)
 
     pln.propStf.gantryAngles = 270;
     pln.propStf.couchAngles  = 0;
-    pln.propStf.bixelWidth   = 3;
+    pln.propStf.bixelWidth   = 5;
+    if strcmp(ions(i),'oxygen')
+        pln.propStf.bixelWidth = 3;
+    end
+    if strcmp(ions(i),'carbon')
+        pln.propStf.longitudinalSpotSpacing = 1;
+    else
+        pln.propStf.longitudinalSpotSpacing = 2;
+    end
     pln.propStf.isoCenter    = matRad_getIsoCenter(cst,ct,0);
 
     pln.propDoseCalc.engine = 'HongPB';
-    pln.propDoseCalc.doseGrid.resolution.x = 1.5;
-    pln.propDoseCalc.doseGrid.resolution.y = 1.5;
-    pln.propDoseCalc.doseGrid.resolution.z = 1.5;
+    pln.propDoseCalc.doseGrid.resolution.x = 1;
+    pln.propDoseCalc.doseGrid.resolution.y = 1;
+    pln.propDoseCalc.doseGrid.resolution.z = 1;
 
     pln.propOpt.runDAO = false;
 

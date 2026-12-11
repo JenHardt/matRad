@@ -7,8 +7,8 @@ matRad_cfg = MatRad_Config.instance();
 mainDir = fullfile(matRad_cfg.primaryUserFolder,'dataPaper','doseCalculation','MCengines','protonsSOBPslabs_2');
 
 % choose which codes to run
-runTopas    = true;
-runMCsquare = true;
+runTopas    = false;
+runMCsquare = false;
 runFred     = true;
 fredUseGPU  = true; % set true if FRED has a GPU available
 
