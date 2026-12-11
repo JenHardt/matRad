@@ -3,18 +3,18 @@ clear;
 matRad_rc;
 matRad_cfg = MatRad_Config.instance();
 
-ions = {'helium','carbon','oxygen'};
+ions = {'helium', 'carbon', 'oxygen'};
 
-outDir = fullfile(matRad_cfg.primaryUserFolder,'dataPaper','doseCalculation','analyticalEngines');
+outDir = fullfile(matRad_cfg.primaryUserFolder, 'dataPaper', 'doseCalculation', 'analyticalEngines');
 if ~isfolder(outDir)
     mkdir(outDir);
 end
 
 for i = 1:numel(ions)
-    load(fullfile(matRad_cfg.primaryUserFolder,'dataPaper','phantomBuilder','phantom_SOBP_slabs_2.mat'),'ct','cst');
+    load(fullfile(matRad_cfg.primaryUserFolder, 'dataPaper', 'phantomBuilder', 'phantom_SOBP_slabs_2.mat'), 'ct', 'cst');
 
-    cst{strcmp(cst(:,2),'TARGET'),6}{1}  = DoseObjectives.matRad_SquaredDeviation(100,60);
-    cst{strcmp(cst(:,2),'PHANTOM'),6}{1} = DoseObjectives.matRad_SquaredOverdosing(100,50);
+    cst{strcmp(cst(:, 2), 'TARGET'), 6}{1}  = DoseObjectives.matRad_SquaredDeviation(100, 60);
+    cst{strcmp(cst(:, 2), 'PHANTOM'), 6}{1} = DoseObjectives.matRad_SquaredOverdosing(100, 50);
 
     clear pln;
     pln.radiationMode   = ions{i};
@@ -26,15 +26,15 @@ for i = 1:numel(ions)
     pln.propStf.gantryAngles = 270;
     pln.propStf.couchAngles  = 0;
     pln.propStf.bixelWidth   = 5;
-    if strcmp(ions(i),'oxygen')
+    if strcmp(ions(i), 'oxygen')
         pln.propStf.bixelWidth = 3;
     end
-    if strcmp(ions(i),'carbon')
+    if strcmp(ions(i), 'carbon')
         pln.propStf.longitudinalSpotSpacing = 1;
     else
         pln.propStf.longitudinalSpotSpacing = 2;
     end
-    pln.propStf.isoCenter    = matRad_getIsoCenter(cst,ct,0);
+    pln.propStf.isoCenter    = matRad_getIsoCenter(cst, ct, 0);
 
     pln.propDoseCalc.engine = 'HongPB';
     pln.propDoseCalc.doseGrid.resolution.x = 1;
@@ -43,12 +43,12 @@ for i = 1:numel(ions)
 
     pln.propOpt.runDAO = false;
 
-    stf = matRad_generateStf(ct,cst,pln);
-    dij = matRad_calcDoseInfluence(ct,cst,stf,pln);
-    resultGUI = matRad_fluenceOptimization(dij,cst,pln);
+    stf = matRad_generateStf(ct, cst, pln);
+    dij = matRad_calcDoseInfluence(ct, cst, stf, pln);
+    resultGUI = matRad_fluenceOptimization(dij, cst, pln);
 
     doseSOBP = resultGUI.physicalDose;
     w        = resultGUI.w;
 
-    save(fullfile(outDir,[ions{i} '_SOBPslabs_analytical_2.mat']),'ct','cst','pln','stf','w','doseSOBP');
+    save(fullfile(outDir, [ions{i} '_SOBPslabs_analytical_2.mat']), 'ct', 'cst', 'pln', 'stf', 'w', 'doseSOBP');
 end
