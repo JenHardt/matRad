@@ -20,6 +20,10 @@
 % (iv) how to apply a sequencing algorithm
 % (v) how to run a direct aperture optimization
 % (iv) how to visually and quantitatively evaluate the result
+%
+% This example uses static (step-and-shoot) delivery. For the rotational
+% counterpart, where the apertures are optimized along a gantry arc, see
+% matRad_example22_photonsVMAT.
 
 %% set matRad runtime configuration
 matRad_rc; % If this throws an error, run it from the parent directory first to set the paths
@@ -46,9 +50,9 @@ pln.bioModel = 'none';
 pln.multScen = 'nomScen';
 
 % dose calculation settings
-pln.propDoseCalc.doseGrid.resolution.x = 3; % [mm]
-pln.propDoseCalc.doseGrid.resolution.y = 3; % [mm]
-pln.propDoseCalc.doseGrid.resolution.z = 3; % [mm]
+pln.propDoseCalc.doseGrid.resolution.x = 5; % [mm]
+pln.propDoseCalc.doseGrid.resolution.y = 5; % [mm]
+pln.propDoseCalc.doseGrid.resolution.z = 5; % [mm]
 
 % We can also use other solver for optimization than IPOPT. matRad
 % currently supports fmincon from the MATLAB Optimization Toolbox. First we
@@ -61,11 +65,6 @@ else
     pln.propOpt.optimizer = 'IPOPT';
 end
 pln.propOpt.quantityOpt = 'physicalDose';
-
-%%
-% Enable sequencing and direct aperture optimization (DAO).
-pln.propSeq.runSequencing = true;
-pln.propOpt.runDAO        = true;
 
 %% Generate Beam Geometry STF
 stf = matRad_generateStf(ct, cst, pln);
@@ -90,16 +89,26 @@ matRadGUI;
 % order to modulate the intensity of the beams with multiple static
 % segments, so that translates each intensity map into a set of deliverable
 % aperture shapes.
-resultGUI = matRad_sequencing(resultGUI, stf, dij, pln);
+
+%% some testing of sequencing
+pln.propSeq.sequencer = 'siochi';
+pln.propSeq.sequencingLevel = 10;
+resultGUI_SIOCHI = matRad_sequencing(resultGUI, stf, pln, dij);
+
+pln.propSeq.sequencer = 'xia';
+resultGUI_XIA = matRad_sequencing(resultGUI, stf, pln, dij);
+
+pln.propSeq.sequencer = 'engel';
+resultGUI_ENGEL = matRad_sequencing(resultGUI, stf, pln, dij);
 
 %% DAO - Direct Aperture Optimization
 % The Direct Aperture Optimization is an optimization approach where we
 % directly optimize aperture shapes and weights.
-resultGUI = matRad_directApertureOptimization(dij, cst, resultGUI.apertureInfo, resultGUI, pln);
+resultGUI_SIOCHI_DAO = matRad_directApertureOptimization(dij, cst, resultGUI_SIOCHI.sequencing.apertureInfo, resultGUI_SIOCHI, pln);
 
 %% Aperture visualization
 % Use a matrad function to visualize the resulting aperture shapes
-matRad_visApertureInfo(resultGUI.apertureInfo);
+matRad_visApertureInfo(resultGUI_SIOCHI_DAO.sequencing.apertureInfo);
 
 %% Indicator Calculation and display of DVH and QI
 resultGUI = matRad_planAnalysis(resultGUI, ct, cst, stf, pln);

@@ -47,6 +47,11 @@ Current possible names are  ``propStf`` (steering information / geometry), ``pro
    Using top-level functions like :func:`matRad_calcDoseInfluence` from the root :mod:`matRad` folder will take pln as an argument, instantiate the appropriate object (e.g. :class:`matRad_ParticleHongPencilBeamEngine`), and try to configure its properties from the ``pln.prop{StepName}.{PropertyName}`` structure.
    Alternatively, these classes can be directly used and properties can be explicitly set.
 
+The class of a workflow step is selected by its short name in ``pln.propDoseCalc.engine``, ``pln.propStf.generator`` and ``pln.propSeq.sequencer`` (case-insensitive), or by a cell array of short names, of which the first one available for the plan is used.
+If none of the requested classes can be used, matRad warns with the reason (unknown name, unsupported radiation mode, or the availability message of the class) and uses the default instead.
+With ``MatRad_Config.instance().strictSelection = true``, an error is raised instead (see :ref:`MatRad_Config <config>`).
+The same applies to the model names in ``pln.bioModel`` and ``pln.multScen``.
+
 Here's an overview of the property mapping:
 
 .. include:: ../includes/planapi.rst
@@ -89,8 +94,11 @@ pln.propOpt
 
     Setting this value to ``true`` will enable sequencing algorithms run.
 
+.. _pln_additional_properties:
+
 Additional adjustable properties
 --------------------------------
+
 
 The following properties of the pln struct can additionally be adjusted. If they are not explicitly set, default values are used. The default values are handled by the `MatRad_Config class <https://github.com/e0404/matRad/blob/master/MatRad_Config.m>`_.
 
@@ -102,9 +110,25 @@ The following properties of the pln struct can additionally be adjusted. If they
 
     If this property is set to *true*, the target is expanded for beamlet finding. Default: *true*.
 
+**pln.propStf.ignoreOutsideDensities**
+    If this property is set to *true*, the stf generation will ignore densities outside of the patient, this is important for the selection of energies for the particles. Default: *false*.
+
+**pln.propStf.useGivenEqDensityCube**
+    If this property is set to *true*, the stf generation calculation will use the given equivalent density cube. Default: *false*.
+
+**pln.propDoseCalc.ignoreOutsideDensities**
+    If this property is set to *true*, the dose calculation will ignore densities outside of the patient. This should be the same as **pln.propStf.ignoreOutsideDensities**. Default: *false*.
+
+**pln.propDoseCalc.useGivenEqDensityCube**
+    If this property is set to *true*, the dose calculation will use the given equivalent density cube. This should be the same as **pln.propStf.useGivenEqDensityCube**. Default: *false*.
+
 **pln.propDoseCalc.doseGrid.resolution**
 
     Specifies the resolution for the dose calculation. Default: x direction: *3* mm, y direction: *3* mm, z direction: *3* mm.
+    The dose grid is centered on the CT and covers it completely: the number of dose voxels along each axis is the smallest one that spans the CT volume (``ceil(numel(ct.x) * ct.resolution.x / doseGrid.resolution.x)`` in x direction, analogously for y and z).
+    If the extent of the CT is not a multiple of the dose grid resolution, the outermost dose voxels therefore reach slightly beyond the CT, and data is resampled between the grids using the nearest edge value outside of the voxel centers.
+    If the dose grid resolution equals the CT resolution along an axis, the dose grid is identical to the CT grid along this axis.
+    Instead of a resolution only, the voxel center coordinates ``pln.propDoseCalc.doseGrid.x``, ``.y`` and ``.z`` can be provided directly, in which case the dose grid is used as given.
 
 **pln.propDoseCalc.defaultLateralCutOff**
 
@@ -114,9 +138,54 @@ The following properties of the pln struct can additionally be adjusted. If they
 
     Specifies the geometric cutoff. Default: *50* mm.
 
+**pln.propDoseCalc.TG43approximation**, **pln.propDoseCalc.DistanceCutoff**
+
+    Specify the TG-43 formalism and the distance cutoff for brachytherapy. These and the needle and template properties in ``pln.propStf`` are described in the section on :ref:`brachytherapy dose calculation <brachy_dosecalc>`.
+
 **pln.propDoseCalc.ssdDensityThreshold**
 
     Specifies the ssd density threshold. Default: *0.05* rel.
+
+The following fields configure the collapsed cone engine (``pln.propDoseCalc.engine = 'CCC'``, :class:`DoseEngines.matRad_PhotonCollapsedConeEngine`):
+
+**pln.propDoseCalc.kernelSettings**
+
+    Struct with the kernel and cone settings. Fields that are not given keep their default, unknown fields are ignored with a warning.
+
+    * ``database``: database of monoenergetic energy deposition kernels, as file or struct (see :func:`matRad_getCollapsedConeKernel`). Default: the water kernels in ``matRad/doseCalc/collapsedCone/matRad_collapsedConeKernelDatabase_water.mat``.
+    * ``numPolarAngles``: number of polar cone bins, must divide 48. Default: *12*.
+    * ``numAzimuthalAngles``: number of azimuthal cones per polar bin. Default: *8*.
+    * ``numScatterExponentials``: number of exponential terms of the scatter kernel (1 or 2). Default: *1*.
+    * ``scatterFitRadius``: largest radius included in the fit of the scatter kernel. Default: *200* mm.
+    * ``tilt``: polar axis of the cones, ``'beam'`` (beam axis) or ``'ray'`` (ray of each bixel). Default: *'beam'*.
+
+**pln.propDoseCalc.scatterCutOff**
+
+    Lateral margin of the transport sub-volume around the TERMA of each bixel; dose is stored within the maximum of this value and the geometric lateral cut-off. Default: *150* mm.
+
+**pln.propDoseCalc.normalizationDepth**
+
+    Depth of the absolute dose normalization to the machine depth dose. Default: *100* mm.
+
+**pln.propDoseCalc.hardeningCorrection**
+
+    Use the fitted depth dependent effective attenuation of the TERMA. Default: *true*.
+
+**pln.propDoseCalc.energySpectrum**
+
+    Photon energy spectrum whose reference spectrum (average over the reference field) is used to combine the kernels: a photon spectrum object (:class:`matRad_FluenceSpectrum`), a struct as described for ``machine.data.energySpectrum`` in the photon base data, or an EGSnrc spectrum file. Default: empty, i.e. ``machine.data.energySpectrum``. Machines without spectrum use the generic Ali-Rogers spectrum of their nominal energy (4 to 25 MV, with or without flattening filter according to ``machine.data.hasFlatteningFilter``), see :ref:`photon_energy_spectra`.
+
+**pln.propDoseCalc.beamForward**
+
+    Forward dose with a single transport of the weighted TERMA of all bixels of a beam (only with ``kernelSettings.tilt = 'beam'``). Default: *true*.
+
+**pln.propDoseCalc.useMex** / **pln.propDoseCalc.numThreads**
+
+    Use the compiled transport if available, and the number of OpenMP threads (*0*: default). Default: *true* / *0*.
+
+**pln.propDoseCalc.enableDijSampling** / **pln.propDoseCalc.dijSampling**
+
+    Lateral dij sampling as for the SVD pencil beam engine, see :func:`matRad_sampleDij`. Default: *true*.
 
 **pln.propOpt.defaultMaxIter**
 

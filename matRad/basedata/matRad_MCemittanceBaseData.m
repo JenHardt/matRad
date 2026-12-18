@@ -2,11 +2,18 @@ classdef matRad_MCemittanceBaseData
     % matRad_MCemmitanceBaseData This is the superclass for MonteCarlo base
     % data calculation
     %
-    %
-    %
-    %
+    % If the machine does not provide a Gaussian energy spectrum, the mean
+    % energy and energy spread are approximated from the depth dose curves
+    % (fitPhaseSpaceForEnergy) for protons, helium, carbon and oxygen ions.
+    % The mean energy follows from R80 and a range-energy relation, the
+    % energy spread from the Bragg peak width after subtracting the range
+    % straggling according to Bortfeld (1997). The straggling constant is
+    % scaled with Z^2/A^2 for ions. The oxygen approximation is provisional
+    % and uses the carbon range-energy relation scaled by the A/Z^2 ratio.
     %
     % References
+    %   Bortfeld T. An analytical approximation of the Bragg curve for
+    %   therapeutic proton beams. Med Phys 24(12), 1997
     %
     % %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %
@@ -103,7 +110,7 @@ classdef matRad_MCemittanceBaseData
                 focusIndex          = focusIndex(ind);
                 [~, obj.energyIndex, ~] = intersect([machine.data(:).energy], plannedEnergies);
 
-                % if no stf was refered all energies are chosen, while setting
+                % if no stf was referred all energies are chosen, while setting
                 % the focus index for all energies to preliminary 1
             else
                 plannedEnergies = [machine.data(:).energy];
@@ -248,7 +255,11 @@ classdef matRad_MCemittanceBaseData
             mcDataEnergy.NominalEnergy = obj.machine.data(i).energy;
 
             newDepths = linspace(0, obj.machine.data(i).depths(end), numel(obj.machine.data(i).depths) * 100);
-            newDose   = interp1(obj.machine.data(i).depths, obj.machine.data(i).Z, newDepths, 'spline');
+            % Depth dose tables may start at a depth > 0 (e.g. generic
+            % helium at 0.05 mm). 'extrap' is the Matlab default for
+            % splines, but Octave returns NA outside of the tabulated
+            % depths, which broke the Bragg peak width estimation below
+            newDose   = interp1(obj.machine.data(i).depths, obj.machine.data(i).Z, newDepths, 'spline', 'extrap');
 
             % find FWHM w50 of bragg peak and range of 80% does fall off
             [maxV, maxI] = max(newDose);
@@ -286,10 +297,11 @@ classdef matRad_MCemittanceBaseData
             % MeV/u, the variance additionally scales with 1/A^2. Hence
             % alphaStraggling_ion = alphaStraggling_proton * Z^2/A^2
             alphaStraggling = 0.086; % MeV^2/cm (protons)
-            fStragglingFactor = @(alpha, p, Z, A) sqrt(alphaStraggling * Z^2 / A^2 * p^3 * alpha^(2 / p) / (3 * p - 2)); % (protons: sigma_straggling = 0.012*R^0.935), for calculations in cm
+            % (protons: sigma_straggling = 0.012*R^0.935), for calculations in cm
+            fStragglingFactor = @(alpha, p, Z, A) sqrt(alphaStraggling * Z^2 / A^2 * p^3 * alpha^(2 / p) / (3 * p - 2));
             fEnergyFromRange = @(R, alpha, p) (R ./ (10 * alpha)).^(1 / p);
 
-            % calcualte mean energy used my mcSquare with a formula fitted
+            % calculate mean energy used by mcSquare with a formula fitted
             % to TOPAS data
             switch obj.machine.meta.radiationMode
                 case 'protons'
@@ -453,7 +465,8 @@ classdef matRad_MCemittanceBaseData
 
                     mcDataEnergy.EnergySpread = energySpreadRelative;
                 otherwise
-                    error('not implemented');
+                    obj.matRad_cfg.dispError('Energy spectrum approximation not implemented for radiation mode ''%s''!', ...
+                                             obj.machine.meta.radiationMode);
             end
         end
 
@@ -543,7 +556,7 @@ classdef matRad_MCemittanceBaseData
             SpotsizeAtNozzle    = sqrt(sigmaSqIso^2 - 2 * rho * sigmaSqIso * sigmaT * obj.nozzleToIso + sigmaT^2 * obj.nozzleToIso^2);
             CorrelationAtNozzle = (rho * sigmaSqIso - sigmaT * obj.nozzleToIso) / SpotsizeAtNozzle;
 
-            % save calcuated beam optics data in mcData
+            % save calculated beam optics data in mcData
             mcDataOptics.ProtonsMU     = 1e6;
 
             mcDataOptics.Weight1       = 1;

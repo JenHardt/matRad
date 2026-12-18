@@ -22,7 +22,7 @@ function dij = calcDose(this, ct, cst, stf)
 %
 % This file is part of the matRad project. It is subject to the license
 % terms in the LICENSE file found in the top-level directory of this
-% distribution and at https://github.com/e0404/matRad/LICENSES.txt. No part
+% distribution and at https://github.com/e0404/matRad/LICENSE.md. No part
 % of the matRad project, including this file, may be copied, modified,
 % propagated, or distributed except according to the terms contained in the
 % LICENSE file.
@@ -41,7 +41,7 @@ dij = this.initDoseCalc(ct, cst, stf);
 for ctIdx = 1:this.multScen.numOfCtScen
     this.HUcube{ctIdx} =  matRad_interp3(dij.ctGrid.x,  dij.ctGrid.y',  dij.ctGrid.z, ...
                                          ct.cubeHU{ctIdx}, ...
-                                         dij.doseGrid.x, dij.doseGrid.y', dij.doseGrid.z, 'linear');
+                                         dij.doseGrid.x, dij.doseGrid.y', dij.doseGrid.z, 'linear', 'nearest');
 end
 
 % Force HU clamping if values are found outside of available range

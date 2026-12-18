@@ -1,2 +1,6 @@
 [codespell]
-ignore-words-list = indX, hAx, linIx
+# Algorithmus: German, appears in cited thesis titles
+# Varian: linac vendor
+ignore-words-list = indX, hAx, linIx, thirdParty, assignin, Algorithmus, Varian
+# archiv: part of http://archiv.ub.uni-heidelberg.de
+uri-ignore-words-list = archiv

@@ -1,7 +1,7 @@
 classdef matRad_PhotonPencilBeamSVDEngine < DoseEngines.matRad_PencilBeamEngineAbstract
-    % matRad_PhotonPencilBeamSVDEngine: Pencil-beam dose calculation with 
+    % matRad_PhotonPencilBeamSVDEngine: Pencil-beam dose calculation with
     % singular value decomposed kernels
-    % 
+    %
     %
     % References
     %   [1] http://www.ncbi.nlm.nih.gov/pubmed/8497215
@@ -23,7 +23,7 @@ classdef matRad_PhotonPencilBeamSVDEngine < DoseEngines.matRad_PencilBeamEngineA
         possibleRadiationModes = {'photons'}; %constant which represent available radiation modes
         name = 'SVD Pencil Beam';
         shortName = 'SVDPB';
-        
+
         %supportedQuantities = {'physicalDose'};
 
         % Define function_Di for beamlet calculation. Constant for use in
@@ -66,7 +66,7 @@ classdef matRad_PhotonPencilBeamSVDEngine < DoseEngines.matRad_PencilBeamEngineA
 
         Fpre;                           %precomputed fluence if uniform fluence used for calculation
         interpKernelCache;              %Kernel interpolators (cached if precomputation per beam possible)
-        
+
         collimation;                    %collimation structure from dicom import
     end
 
@@ -84,16 +84,16 @@ classdef matRad_PhotonPencilBeamSVDEngine < DoseEngines.matRad_PencilBeamEngineA
             %   stf:                        matRad steering information struct
             %   pln:                        matRad plan meta information struct
             %   cst:                        matRad cst struct
-            
+
             if nargin < 1
                 pln = [];
             end
 
             % create this from superclass
-            this = this@DoseEngines.matRad_PencilBeamEngineAbstract(pln);            
+            this = this@DoseEngines.matRad_PencilBeamEngineAbstract(pln);
 
             %TODO: engines should not rely on reading properties from "propStf", we need to find another way to handle those two fields in the future.
-            if nargin > 0 && isfield(pln,'propStf') 
+            if nargin > 0 && isfield(pln,'propStf')
                 if isfield(pln.propStf,'bixelWidth')
                     % 0 if field calc is bixel based, 1 if dose calc is field based
                     % num2str is only used to prevent failure of strcmp when bixelWidth
@@ -115,10 +115,10 @@ classdef matRad_PhotonPencilBeamSVDEngine < DoseEngines.matRad_PencilBeamEngineA
             matRad_cfg = MatRad_Config.instance();
             this.useCustomPrimaryPhotonFluence  = matRad_cfg.defaults.propDoseCalc.useCustomPrimaryPhotonFluence;
             this.kernelCutOff                   = matRad_cfg.defaults.propDoseCalc.kernelCutOff;
-            
-            %dij sampling defaults                      
+
+            %dij sampling defaults
             this.dijSampling.relDoseThreshold = 0.01;
-            this.dijSampling.latCutOff        = 20; 
+            this.dijSampling.latCutOff        = 20;
             this.dijSampling.type             = 'radius';
             this.dijSampling.deltaRadDepth    = 5;
         end
@@ -179,6 +179,17 @@ classdef matRad_PhotonPencilBeamSVDEngine < DoseEngines.matRad_PencilBeamEngineA
                 this.kernelCutOff = this.geometricLateralCutOff;
             end
 
+            % TODO: calculate and add weightToMU for the generic photon
+            % machine. Typical calibration: 100 cGy/100 MU in a 10x10 cm^2
+            % field, 100 cm SSD, depth of dose maximum for the given beam
+            % quality.
+            if isfield(this.machine.data,'weightToMU')
+                dij.weightToMU = this.machine.data.weightToMU;
+            else
+                dij.weightToMU = 100;
+                matRad_cfg.dispWarning('photon machine file does not contain weight to MU scaling factor. Assuming %.1f.',dij.weightToMU);
+            end
+
 
             %Original kernels in the first machine files of matRad were
             %scaled by a factor of 4 since the convolution grid of 0.5 mm
@@ -197,7 +208,7 @@ classdef matRad_PhotonPencilBeamSVDEngine < DoseEngines.matRad_PencilBeamEngineA
 
                 this.fieldWidth = unique([stf.bixelWidth]);
             end
-            
+
             minKernelSpacing = min(diff(this.machine.data.kernelPos));
             if this.intConvResolution > minKernelSpacing
                 matRad_cfg.dispWarning('Chosen kernel convolution resolution of %f mm is larger than minimum kernel spacing of %f mm. This can strongly affect absolute dosimetry.',this.intConvResolution,minKernelSpacing);
@@ -205,18 +216,24 @@ classdef matRad_PhotonPencilBeamSVDEngine < DoseEngines.matRad_PencilBeamEngineA
 
             % calculate field size and distances
             fieldLimit = cast(ceil(this.fieldWidth/(2*this.intConvResolution)),this.precision);
-            [this.F_X,this.F_Z] = meshgrid(-fieldLimit*this.intConvResolution: ...
-                this.intConvResolution: ...
-                (fieldLimit-1)*this.intConvResolution);
-
-
+            if this.isFieldBasedDoseCalc
+                % Field shapes hold 2*fieldLimit pixels per dimension,
+                % covering [-fieldLimit, fieldLimit)*intConvResolution
+                nPixels = 2 * fieldLimit;
+            else
+                nPixels = floor(this.fieldWidth / this.intConvResolution);
+            end
+            % One point per fluence pixel at the pixel center, symmetric around the ray
+            fieldGrid = cast(((0:nPixels - 1) - (nPixels - 1) / 2) * this.intConvResolution, this.precision);
+            [this.F_X,this.F_Z] = meshgrid(fieldGrid);
 
             sigmaGauss = this.penumbraFWHM / sqrt(8*log(2)); % [mm]
             % use 5 times sigma as the limits for the gaussian convolution
             gaussLimit = cast(ceil(5*sigmaGauss/this.intConvResolution),this.precision);
-            [gaussFilterX,gaussFilterZ] = meshgrid(-gaussLimit*this.intConvResolution: ...
-                this.intConvResolution: ...
-                (gaussLimit-1)*this.intConvResolution);
+            % The filter and kernel grids are symmetric around 0. With
+            % 2*gaussLimit+1 and 2*kernelLimit+1 points, the convolution
+            % sizes below still hold the full linear convolution
+            [gaussFilterX,gaussFilterZ] = meshgrid((-gaussLimit:gaussLimit)*this.intConvResolution);
             %Scaling with intconvResolution^2 for correct convolution integral
             %in mm units
             this.gaussFilter =  this.intConvResolution^2 / (2*pi*sigmaGauss^2) * exp(-(gaussFilterX.^2+gaussFilterZ.^2)/(2*sigmaGauss^2) );
@@ -225,24 +242,24 @@ classdef matRad_PhotonPencilBeamSVDEngine < DoseEngines.matRad_PencilBeamEngineA
             % get kernel size and distances
 
             kernelLimit = cast(ceil(this.kernelCutOff/this.intConvResolution),this.precision);
-            [this.kernelX, this.kernelZ] = meshgrid(-kernelLimit*this.intConvResolution: ...
-                this.intConvResolution: ...
-                (kernelLimit-1)*this.intConvResolution);
+            [this.kernelX, this.kernelZ] = meshgrid((-kernelLimit:kernelLimit)*this.intConvResolution);
 
             % precalculate convolved kernel size and distances
             kernelConvLimit = fieldLimit + gaussLimit + kernelLimit;
-            [this.convMx_X, this.convMx_Z] = meshgrid(-kernelConvLimit*this.intConvResolution: ...
-                this.intConvResolution: ...
-                (kernelConvLimit-1)*this.intConvResolution);
+            % The FFT convolution places the first fluence pixel at
+            % -fieldLimit*intConvResolution; shift the grid by the actual
+            % position of the first pixel
+            fieldGridShift = fieldGrid(1) + fieldLimit*this.intConvResolution;
+            [this.convMx_X, this.convMx_Z] = meshgrid((-kernelConvLimit:kernelConvLimit-1)*this.intConvResolution + fieldGridShift);
             % calculate also the total size and distance as we need this during convolution extensively
             this.kernelConvSize = 2*kernelConvLimit;
 
             % define an effective lateral cutoff where dose will be calculated. note
             % that storage within the influence matrix may be subject to sampling
             this.effectiveLateralCutOff = this.geometricLateralCutOff + this.fieldWidth/sqrt(2);
-            
 
-            % Check if we can precompute fluence and precompute kernel 
+
+            % Check if we can precompute fluence and precompute kernel
             % convolution if we use a uniform fluence
             if ~this.isFieldBasedDoseCalc
                 % Create fluence matrix
@@ -286,7 +303,7 @@ classdef matRad_PhotonPencilBeamSVDEngine < DoseEngines.matRad_PencilBeamEngineA
             %   dij:                        updated dij struct
 
             currBeam = initBeam@DoseEngines.matRad_PencilBeamEngineAbstract(this,currBeam,ct,cst,stf,i);
-            
+
             matRad_cfg = MatRad_Config.instance();
 
             % get index of central ray or closest to the central ray
@@ -304,9 +321,7 @@ classdef matRad_PhotonPencilBeamSVDEngine < DoseEngines.matRad_PencilBeamEngineA
 
             for k = 1:length(useKernels)
                 kernel = this.machine.data.kernel(currSSDix).(useKernels{k});
-                %Kernel has units 1/mm^2, needs to be scaled with the
-                %convolution resolution to obtain correct normalization
-                this.kernelMxs{k} = this.intConvResolution^2 * interp1(kernelPos,kernel,sqrt(this.kernelX.^2+this.kernelZ.^2),'linear',0);
+                this.kernelMxs{k} = this.getKernelMatrix(kernelPos, kernel, this.kernelX, this.kernelZ, this.intConvResolution);
             end
 
             % convolution here if no custom primary fluence and no field based dose calc
@@ -325,14 +340,14 @@ classdef matRad_PhotonPencilBeamSVDEngine < DoseEngines.matRad_PencilBeamEngineA
             %
             % call:
             %   bixel = this.computeBixel(currRay,k)
-            
+
             bixel = struct();
 
             if this.calcDoseDirect
                 bixel.weight = currRay.weight;
             end
 
-            if isfield(this.tmpMatrixContainers,'physicalDose')            
+            if isfield(this.tmpMatrixContainers,'physicalDose')
                 bixel.physicalDose = this.calcSingleBixel(currRay.SAD,...
                     this.machine.data.m,...
                     this.machine.data.betas,...
@@ -353,7 +368,7 @@ classdef matRad_PhotonPencilBeamSVDEngine < DoseEngines.matRad_PencilBeamEngineA
                 bixel.ix = [];
             end
         end
-        
+
         function interpKernels = getKernelInterpolators(this,Fx)
 
             matRad_cfg = MatRad_Config.instance();
@@ -411,85 +426,13 @@ classdef matRad_PhotonPencilBeamSVDEngine < DoseEngines.matRad_PencilBeamEngineA
             %
             % %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-            relDoseThreshold           = this.dijSampling.relDoseThreshold;
-            LatCutOff                  = this.dijSampling.latCutOff;
-            Type                       = this.dijSampling.type;
-            deltaRadDepth              = this.dijSampling.deltaRadDepth;
-
-            % if the input index vector is of type logical convert it to linear indices
-            if islogical(ix)
-                ix = find(ix);
+            if nargin < 6
+                bixelWidth = [];
             end
 
-            %Increase sample cut-off by bixel width if given
-            if nargin == 6 && ~isempty(bixelWidth)
-                LatCutOff = LatCutOff + bixelWidth/sqrt(2); %use half of the bixel width diagonal as max. field size radius for sampling
-            end
-
-            %% remember dose values inside the inner core
-            switch  Type
-                case 'radius'
-                    ixCore      = rad_distancesSq < LatCutOff^2;                 % get voxels indices having a smaller radial distance than r0
-                case 'dose'
-                    ixCore      = bixelDose > relDoseThreshold * max(bixelDose); % get voxels indices having a greater dose than the thresholdDose
-                otherwise
-                    matRad_cfg = MatRad_Config.instance();
-                    matRad_cfg.dispError('Dij Sampling mode ''%s'' not known!',Type);
-            end
-
-            bixelDoseCore = bixelDose(ixCore);                         % save dose values that are not affected by sampling
-
-            if all(ixCore)
-                %% all bixels are in the core
-                %exit function with core dose only
-                ixNew = ix;
-                bixelDoseNew = bixelDoseCore;
-            else
-                logIxTail           = ~ixCore;                                   % get voxels indices beyond r0
-                linIxTail           = find(logIxTail);                           % convert logical index to linear index
-                numTail             = numel(linIxTail);
-                bixelDoseTail       = bixelDose(linIxTail);                      % dose values that are going to be reduced by sampling
-                ixTail              = ix(linIxTail);                             % indices that are going to be reduced by sampling
-
-                %% sample for each radiological depth the lateral halo dose
-                radDepthTail        = (radDepthV(linIxTail));                    % get radiological depth in the tail
-
-                % cluster radiological dephts to reduce computations
-                B_r                 = int32(ceil(radDepthTail));                 % cluster radiological depths;
-                maxRadDepth         = double(max(B_r));
-                C                   = int32(linspace(0,maxRadDepth,round(maxRadDepth)/deltaRadDepth));     % coarse clustering of rad depths
-
-                ixNew               = zeros(numTail,1);                          % inizialize new index vector
-                bixelDoseNew        = zeros(numTail,1);                          % inizialize new dose vector
-                linIx               = int32(1:1:numTail)';
-                IxCnt               = 1;
-
-                %% loop over clustered radiological depths
-                for i = 1:numel(C)-1
-                    ixTmp              = linIx(B_r >= C(i) & B_r < C(i+1));      % extracting sub indices
-                    if isempty(ixTmp)
-                        continue
-                    end
-                    subDose            = bixelDoseTail(ixTmp);                   % get tail dose in current cluster
-                    subIx              = ixTail(ixTmp);                          % get indices in current cluster
-                    thresholdDose      = max(subDose);
-                    r                  = rand(numel(subDose),1);                 % get random samples
-                    ixSamp             = r<=(subDose/thresholdDose);
-                    NumSamples         = sum(ixSamp);
-
-                    ixNew(IxCnt:IxCnt+NumSamples-1,1)        = subIx(ixSamp);    % save new indices
-                    bixelDoseNew(IxCnt:IxCnt+NumSamples-1,1) = thresholdDose;    % set the dose
-                    IxCnt = IxCnt + NumSamples;
-                end
-
-
-                % cut new vectors and add inner core values
-                ixNew        = [ix(ixCore);    ixNew(1:IxCnt-1)];
-                bixelDoseNew = [bixelDoseCore; bixelDoseNew(1:IxCnt-1)];
-            end
-
+            [ixNew, bixelDoseNew] = matRad_sampleDij(ix, bixelDose, radDepthV, rad_distancesSq, this.dijSampling, bixelWidth);
         end
-    
+
         function [ray] = initRay(this,currBeam,j)
 
             ray = initRay@DoseEngines.matRad_PencilBeamEngineAbstract(this,currBeam,j);
@@ -500,13 +443,23 @@ classdef matRad_PhotonPencilBeamSVDEngine < DoseEngines.matRad_PencilBeamEngineA
                 % overwrite field opening if necessary
                 if this.isFieldBasedDoseCalc
                     F = ray.shape;
+                    if ~isequal(size(F), size(this.F_X))
+                        matRad_cfg = MatRad_Config.instance();
+                        matRad_cfg.dispError(['Field shape of beam %d has %d x %d pixels, but collimation.fieldWidth = %g mm ' ...
+                                              'at convResolution = %g mm requires %d x %d.'], ...
+                                             currBeam.beamIndex, size(F, 1), size(F, 2), this.fieldWidth, ...
+                                             this.intConvResolution, size(this.F_X, 1), size(this.F_X, 2));
+                    end
                 else
                     F = this.Fpre;
                 end
 
                 % prepare primary fluence array
                 primaryFluence = this.machine.data.primaryFluence;
-                r     = sqrt( (this.F_X-ray.rayPos(1)).^2 + (this.F_Z-ray.rayPos(3)).^2 );
+                % F_X/F_Z are lateral offsets from the ray in the beam's
+                % eye view, so the distance to the central axis follows
+                % from the ray position in the beam's eye view
+                r     = sqrt( (this.F_X + ray.rayPos_bev(1)).^2 + (this.F_Z + ray.rayPos_bev(3)).^2 );
                 Psi   = interp1(primaryFluence(:,1)',primaryFluence(:,2)',r,'linear',0);
 
                 % apply the primary fluence to the field
@@ -522,8 +475,8 @@ classdef matRad_PhotonPencilBeamSVDEngine < DoseEngines.matRad_PencilBeamEngineA
                 ray.interpKernels = this.interpKernelCache;
             end
 
-            
-        end    
+
+        end
     end
 
     methods (Static)
@@ -571,6 +524,46 @@ classdef matRad_PhotonPencilBeamSVDEngine < DoseEngines.matRad_PencilBeamEngineA
             checkOptional = isfield(machine.data,'penumbraFWHMatIso');
             if checkOptional
                 msg = 'No penumbra given, generic value will be used!';
+            end
+        end
+
+
+        function kernelMx = getKernelMatrix(kernelPos, kernel, kernelX, kernelZ, convResolution)
+            % Kernel sampled on the convolution grid, normalized for the
+            % convolution integral (dimensionless)
+            %
+            % call:
+            %   kernelMx = DoseEngines.matRad_PhotonPencilBeamSVDEngine.getKernelMatrix(kernelPos,kernel,kernelX,kernelZ,convResolution)
+            %
+            % input:
+            %   kernelPos:      radial positions of the tabulated kernel [mm]
+            %   kernel:         tabulated kernel [1/mm^2]
+            %   kernelX:        lateral X positions of the convolution grid [mm]
+            %   kernelZ:        lateral Z positions of the convolution grid [mm]
+            %   convResolution: resolution of the convolution grid [mm]
+            %
+            % output:
+            %   kernelMx:       kernel matrix on the convolution grid
+            %
+            % The kernel [1/mm^2] is scaled with convResolution^2 [mm^2]
+            % for the convolution integral. If the kernel is tabulated from
+            % r = 0, its first entry is not a density but the kernel
+            % integrated over the central disc of radius kernelPos(2),
+            % divided by kernelPos(2)^2 (the convention of the kernel fit,
+            % which lumps the disc into one pixel of the tabulation grid).
+            % This weight is put on the central pixel whatever the
+            % convolution resolution, and the kernel is zero elsewhere in
+            % the disc. On a grid with the tabulation spacing, this equals
+            % sampling the kernel directly.
+
+            r = sqrt(kernelX.^2 + kernelZ.^2);
+            kernelMx = convResolution^2 * interp1(kernelPos, kernel, r, 'linear', 0);
+
+            if numel(kernelPos) > 1 && kernelPos(1) == 0
+                discRadius = kernelPos(2);
+                [~, centerIx] = min(r(:));
+                kernelMx(r < discRadius) = 0;
+                kernelMx(centerIx) = discRadius^2 * kernel(1);
             end
         end
 
@@ -641,4 +634,3 @@ classdef matRad_PhotonPencilBeamSVDEngine < DoseEngines.matRad_PencilBeamEngineA
     end
 
 end
-

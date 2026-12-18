@@ -86,14 +86,50 @@ The dose delivered to a certain voxel *i* from bixel *j* is stored as dose influ
 
 An experimental Monte Carlo dose engine based on a the reimplementation `ompMC <https://github.com/edoerner/ompMC>`_ of the `EGSnrc <https://www.irs.inms.nrc.ca/EGSnrc/>`_ Monte Carlo code by Edgardo Doerner is available in :class:`DoseEngines.matRad_PhotonOmpMCEngine` class. It is not yet fully functional, especially the source characteristics are not fully compatible with the machine files / base data.
 
+Collapsed Cone Convolution
+##########################
+
+The collapsed cone convolution/superposition engine :class:`DoseEngines.matRad_PhotonCollapsedConeEngine` (short name ``'CCC'``) follows `Ahnesjö (1989) Medical Physics <https://doi.org/10.1118/1.596360>`_. It handles lateral electron and scatter disequilibrium in heterogeneous tissue, e.g. in and behind lung, considerably better than the pencil beam engine, while being much faster than Monte Carlo. It computes both dose influence matrices and forward doses with the same per-bixel algorithm, so that ``dij.physicalDose{1} * w`` equals the forward dose when the dij sampling is disabled.
+
+For each bixel the engine
+
+1. computes the TERMA on the dose grid voxels found by the ray tracer: rectangular bixel fluence convolved with the machine penumbra, multiplied by the primary fluence profile ``machine.data.primaryFluence``, the inverse square law and the attenuation along the radiological depth,
+2. transports the TERMA with collapsed cones (default 12 polar x 8 azimuthal directions, polar axis along the beam axis) on a sub-volume of the dose grid that extends ``scatterCutOff`` around the TERMA. For each direction the volume is traversed plane by plane on a sheared lattice anchored to the dose grid, so that every voxel is visited exactly once per direction, and the recursion of Ahnesjö is applied to the primary and scatter kernel components with density scaled step lengths (relative electron density of the ray tracing, interpolated on the dose grid),
+3. returns the dose on the voxels within ``max(geometricLateralCutOff, scatterCutOff)`` around the ray, optionally reduced by the lateral dij sampling shared with the SVD engine (:func:`matRad_sampleDij`).
+
+For forward dose calculations with the default ``kernelSettings.tilt = 'beam'`` all bixels of a beam share the cone directions and the transport lattice. Since the transport is linear in the TERMA, the engine then accumulates the weighted TERMA of all bixels of a beam and runs a single transport per beam (``beamForward``, default *true*), which is much faster than the bixel by bixel calculation. Without the lateral cut-offs the result equals the dose influence matrix times the weights; with the cut-offs the beam level dose additionally contains the scatter of each bixel beyond ``scatterCutOff``.
+
+The kernel data is split into machine independent physics data and the beam quality of the machine. The kernel database ``matRad/doseCalc/collapsedCone/matRad_collapsedConeKernelDatabase_water.mat`` contains monoenergetic energy deposition kernels in water, computed with EGSnrc/EDKnrc for 18 energies between 0.1 and 25 MeV (covering nominal energies up to 25 MV), and the mass attenuation coefficients of water; the scripts that generate it are in ``tools/collapsedConeKernels``. At initialization the engine combines the monoenergetic kernels with the TERMA weights of the reference photon energy spectrum (``machine.data.energySpectrum`` or ``pln.propDoseCalc.energySpectrum``, given as tabulated histogram or as analytical spectrum of Fippel et al. or Ali and Rogers, see :class:`matRad_FluenceSpectrum` and the photon base data documentation; the reference spectrum averages a spectrum with off-axis softening over the central 100 cm² at 100 cm; :func:`matRad_combineCollapsedConeKernel`) and fits the polyenergetic kernel per polar bin with one exponential for the primary and one for the scatter component (:func:`matRad_fitCollapsedConeKernel`). The fit starts at half the smallest voxel size of the dose grid, since energy deposited closer to the interaction point stays in the source voxel. The fitted kernel is derived data and is cached by :func:`matRad_getCollapsedConeKernel` for identical database, spectrum and fit settings. ``photons_Generic.mat`` contains the spectrum of the focal photons of a 6 MV beam; other machines without spectrum use a generic spectrum of their nominal energy between 4 and 25 MV, interpolated from the published fits of Ali and Rogers (``matRad_PhotonSpectrumAliRogers.fromNominalEnergy``, flattened or flattening filter free according to ``machine.data.hasFlatteningFilter``); spectral bins outside the energy range of the database use the kernel of the closest energy, with a warning if they carry more than 1 % of the TERMA.
+
+The absolute dose is normalized at initialization so that the broad field central axis depth dose in water matches the analytical depth dose of the SVD pencil beam base data of the machine at ``normalizationDepth``. With ``hardeningCorrection`` (default) the TERMA uses the effective attenuation :math:`\mu(d) = \mu_0 / (1 + \beta d)` of the radiological depth :math:`d`, with :math:`\mu_0` and :math:`\beta` fitted to the same machine depth dose between 10 and 300 mm, which approximates the spectral hardening of the beam.
+
+The transport is implemented as C++ mex file ``matRad_collapsedConeMex`` with optional OpenMP parallelization, and as vectorized MATLAB/Octave implementation :func:`matRad_collapsedConeTransport` that is used automatically, with identical results up to the floating point summation order, when the mex file is not compiled. The MATLAB/Octave implementation transports all cone directions that share a dominant axis together, follows the precision of the TERMA and runs on the GPU for ``gpuArray`` inputs. The mex file is compiled with
+
+.. code-block:: matlab
+
+    matRad_compileCollapsedConeMex();                         % mex (MATLAB) or mkoctfile --mex (Octave), with OpenMP
+    matRad_compileCollapsedConeMex('useOpenMP', false);       % without OpenMP
+    matRad_compileCollapsedConeMex('staticRuntime', true);    % MATLAB on Linux: link libstdc++/libgcc statically
+
+The static C++ runtime is needed when the system compiler is newer than the one supported by the MATLAB release.
+
+The engine specific options in ``pln.propDoseCalc`` are listed in the :ref:`pln documentation <pln>`. Known limitations:
+
+* the spectral hardening is approximated by the effective attenuation above; there is no off-axis softening and no spectral kernel,
+* the kernel is computed in water and scaled with the relative electron density,
+* with ``kernelSettings.tilt = 'ray'`` the transport lattice differs between bixels and the summed dose shows ray effect aliasing; the default ``'beam'`` tilt avoids it, but some residual ray effect remains for narrow fields in low density tissue,
+* the computation time grows with ``scatterCutOff``; smaller values underestimate the scatter dose of large fields. Dose influence matrices are computed bixel by bixel (about 1 s per bixel on a 3 mm grid with the default settings).
+
+The script ``tools/matRad_validatePhotonCollapsedCone.m`` compares the engine with the SVD pencil beam engine and ompMC in water and in a water/lung/water slab phantom, and ``matRad_example23_photonCollapsedCone`` shows its use in a treatment plan.
+
 Base data / Machine
 ###################
 
 The necessary measured base data, namely the kernel functions as described by `Bortfeld et al. (1993) Medical Physics <http://scitation.aip.org/content/aapm/journal/medphys/20/2/10.1118/1.597070>`_ are supplied for a 6MV LINAC and stored in `photons_Generic.mat <https://github.com/e0404/matRad/blob/master/matRad/basedata/photons_Generic.mat>`_ as tabulated kernels.
 
-For the machine file format, see :ref:`here <_basedata_photons>`.
+For the machine file format, see :ref:`here <basedata_photons>`.
 
-matRad's photon dose engine is calibrated such that a bixel intensity of all ones, i.e., ``w = ones(stf.totalNumOfBixels,1)``, yields a dose of roughly 1Gy in 5cm depth for a 5cm by 5cm field at SSD = 900mm. 
+matRad's photon dose engine is calibrated such that a bixel intensity of all ones, i.e., ``w = ones(stf.totalNumOfBixels,1)``, yields a dose of roughly 1Gy in 5cm depth for a 5cm by 5cm field at SSD = 900mm.
 If you want to reproduce this, matRad contains a script ``matRad_photonDosimetry.m`` within the tools folder to reproduce the calibration.
 
 Approximations
@@ -141,6 +177,27 @@ The base data files `protons_Generic <https://github.com/e0404/matRad/blob/maste
 
 More detailed information on the structure of a particle base data file is given :ref:`here <basedata_particles>`!
 
+Monte Carlo base data and TOPAS physics settings
+################################################
+
+The Monte Carlo engines (e.g. :class:`DoseEngines.matRad_TopasMCEngine`) need a beam model with a mean energy and an energy spread per energy. :class:`matRad_MCemittanceBaseData` takes it from the Gaussian ``energySpectrum`` of the machine if available, and otherwise approximates it from the depth dose curves for protons, helium, carbon and oxygen ions: the mean energy follows from the 80 % distal range (R80) and a range-energy relation, the energy spread from the Bragg peak width after subtracting the range straggling (`Bortfeld (1997) <http://www.ncbi.nlm.nih.gov/pubmed/9434986>`_), with the straggling constant scaled by Z²/A² for ions. The oxygen approximation is provisional and uses the carbon range-energy relation scaled by the A/Z² ratio of 0.75.
+
+TOPAS builds its electromagnetic dE/dx and range tables only up to 500 MeV total kinetic energy by default, which does not cover, for example, helium above 125 MeV/u. :class:`DoseEngines.matRad_TopasMCEngine` therefore writes the table range and binning explicitly. The properties can be set in ``pln.propDoseCalc``; setting one to ``[]`` omits the parameter so that the TOPAS default is used.
+
+=====================  ==========  =================================  =================================================
+Property               Default     TOPAS parameter                    Description
+=====================  ==========  =================================  =================================================
+``emRangeMin``         100         ``Ph/Default/EMRangeMin``          lower table limit in eV (total kinetic energy)
+``emRangeMax``         9500        ``Ph/Default/EMRangeMax``          upper table limit in MeV (total kinetic energy)
+``emBinsPerDecade``    20          ``Ph/Default/EMBinsPerDecade``     number of table bins per energy decade
+=====================  ==========  =================================  =================================================
+
+.. code-block:: matlab
+
+    pln.propDoseCalc.engine = 'TOPAS';
+    pln.propDoseCalc.emRangeMax = 12000;    % MeV
+    pln.propDoseCalc.emBinsPerDecade = [];  % use the TOPAS default
+
 Approximations
 ##############
 
@@ -154,3 +211,86 @@ For the particle dose calculation, there are three main possibilities to speed u
 1. It is possible to reduce the spatial resolution of the dose calculation in the patient CT by downsampling the CT data upon import. If you do this as a post-processing step, be aware you need to adjust the binary segmentations in the cst cell array accordingly.
 2. You can increase the variable ``pln.propStf.bixelWidth`` in the :scpt:`matRad script <matRad.m>` which effectively reduces the number of pencil beams which have to be computed approximately quadratically.
 3. You can reduce the radius around the central ray where dose is computed by adjusting the :attr:`DoseEngines.matRad_PencilBeamEngineAbstract.dosimetricLateralCutOff` property.
+
+.. _brachy_dosecalc:
+
+Brachytherapy
+~~~~~~~~~~~~~
+
+For brachytherapy (``pln.radiationMode = 'brachy'``), matRad calculates the dose with the TG-43 formalism of the AAPM in the class :class:`DoseEngines.matRad_TG43BrachyEngine`. Every seed (a permanently implanted LDR seed or a dwell position of an HDR source) corresponds to one column of the dose influence matrix in the :ref:`dij struct <dij>`. A complete workflow is shown in ``examples/matRad_example15_brachy.m``.
+
+Seed geometry
+^^^^^^^^^^^^^
+
+:class:`matRad_StfGeneratorBrachy` places a needle template at the lower end of the target and distributes the seeds equidistantly along the needles. All needles, and therefore all seed axes, point in positive z direction. There are no beams, rays or an isocenter; each seed takes the role of a bixel.
+
+Dose calculation algorithm
+^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The dose rate is calculated for all pairs of seeds and voxels that are not further apart than ``DistanceCutoff``. The 2D formalism depends on the distance :math:`r` from the seed center and the polar angle :math:`\theta` to the seed axis (`Rivard et al. (2004) <https://doi.org/10.1118/1.1646040>`_, Eq. (1)):
+
+.. math::
+
+    \dot{D}(r,\theta) = S_K \, \Lambda \, \frac{G_L(r,\theta)}{G_L(r_0,\theta_0)} \, g_L(r) \, F(r,\theta), \qquad r_0 = 1\,\mathrm{cm}, \quad \theta_0 = 90^\circ
+
+The 1D formalism (Eq. (11) there) does not consider the orientation of the seed. It evaluates the geometry function at :math:`\theta_0` and replaces the 2D anisotropy function by the 1D anisotropy function :math:`\phi_{an}(r)`, also called anisotropy factor:
+
+.. math::
+
+    \dot{D}(r) = S_K \, \Lambda \, \frac{G_L(r,\theta_0)}{G_L(r_0,\theta_0)} \, g_L(r) \, \phi_{an}(r)
+
+Here, :math:`S_K` is the air-kerma strength, :math:`\Lambda` the dose-rate constant, :math:`G_L` the geometry function of a line source with the active length :math:`L`, and :math:`g_L` the radial dose function. The geometry function is calculated analytically. The other functions are tabulated in the :ref:`base data <basedata_brachy>` and evaluated as recommended in the supplement TG-43U1S1 (`Rivard et al. (2007) <https://doi.org/10.1118/1.2736790>`_):
+
+===================  ===============================  =============================================  =================================
+Function             Between tabulated values         Closer than tabulated                          Farther than tabulated
+===================  ===============================  =============================================  =================================
+:math:`g_L`          log-linear                       nearest value                                  exponential from last two values
+:math:`F`            bilinear in distance and angle   nearest distance                               nearest distance
+:math:`\phi_{an}`    log-linear                       solid angle average of the geometry function   nearest value
+===================  ===============================  =============================================  =================================
+
+- The extrapolation of :math:`\phi_{an}` to small distances follows Eq. (2) of the supplement in its corrected form, see the `erratum (2010) <https://doi.org/10.1118/1.3388848>`_. The equation is misprinted in the supplement itself.
+- If the polar angles of the table for :math:`F` end at or below 90°, the table is mirrored at the transverse plane, where :math:`F = 1`.
+- If the base data contains a fitted polynomial for :math:`F` (as ``brachy_HDR.mat`` does), it is used instead of the table.
+- Voxels inside the source capsule obtain the dose rate at the capsule surface, because the dose rate of a line source diverges at the source.
+
+Settings
+^^^^^^^^
+
+=============================================  ==================  ======================================================================
+Property                                       Default             Description
+=============================================  ==================  ======================================================================
+``pln.propStf.needle.seedDistance``            10                  distance between neighboring seeds on a needle in [mm]
+``pln.propStf.needle.seedsNo``                 6                   number of seeds per needle
+``pln.propStf.bixelWidth``                     5                   spacing of the template grid in [mm]
+``pln.propStf.template.type``                  ``'checkerboard'``  ``'checkerboard'`` or ``'manual'`` (requires ``template.activeNeedles``)
+``pln.propStf.template.activeNeedles``         --                  logical needle mask of a ``'manual'`` template
+``pln.propStf.template.root``                  --                  template position in world coordinates, see below
+``pln.propDoseCalc.TG43approximation``         ``'2D'``            ``'1D'`` or ``'2D'`` formalism
+``pln.propDoseCalc.DistanceCutoff``            130                 largest distance between seed and voxel in [mm]
+``pln.propDoseCalc.doseGrid.resolution``       matRad default      resolution of the dose grid in x, y and z direction in [mm]
+=============================================  ==================  ======================================================================
+
+.. code-block:: matlab
+
+    pln.radiationMode = 'brachy';
+    pln.machine = 'LDR';
+    pln.numOfFractions = 1;
+    pln.propStf.needle.seedDistance = 10;       % [mm]
+    pln.propStf.needle.seedsNo = 6;
+    pln.propStf.template.root = matRad_getTemplateRoot(ct, cst);
+    pln.propDoseCalc.engine = 'TG43';
+    pln.propDoseCalc.DistanceCutoff = 100;      % [mm]
+
+The template position ``pln.propStf.template.root`` can be obtained from the target with :func:`matRad_getTemplateRoot`.
+
+The base data of the machine has to provide the data of the selected formalism: the bundled ``brachy_HDR`` machine contains the 2D data only, ``brachy_LDR`` supports both formalisms.
+
+As for the other engines, dose is only computed for dose grid points inside the structures of the ``cst`` and the dose influence matrix is stored sparse. Since each seed contributes dose to all points within ``DistanceCutoff``, a coarser dose grid or a smaller cutoff reduces memory consumption and computation time considerably.
+
+Approximations
+^^^^^^^^^^^^^^
+
+- The patient is treated as water. Tissue heterogeneities are not considered, and neither is the attenuation by other seeds, needles or applicators.
+- The dose influence matrix contains the dose rate of a seed with weight one in [cGy/h] for an air-kerma strength in [U] (1 U = 1 cGy cm²/h). The decay of the source is not considered. matRad interprets objectives in [Gy], so the optimized weights are relative values and not dwell times.
+- The dose changes steeply within a few millimeters of a seed, which the default dose grid does not resolve.
