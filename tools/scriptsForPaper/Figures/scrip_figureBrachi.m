@@ -91,7 +91,7 @@ lineWidth = '345pt';
 tex = {
        '\documentclass[border=0pt]{standalone}'
        '\usepackage{pgfplots}'
-       '\pgfplotsset{compat=1.18, every axis/.append style={font=\footnotesize}}'
+       '\pgfplotsset{compat=1.18, every axis/.append style={font=\footnotesize}, every colorbar/.append style={width=0.2cm}}'
        '\tikzset{every picture/.append style={baseline=(current axis.south)}} % align both panels at the axis bottom'
        ['\newlength{\figwidth}\setlength{\figwidth}{' lineWidth '}']
        '\newlength{\panelsize}'
@@ -99,14 +99,16 @@ tex = {
        '\newcommand{\brachyfigure}{%'
        '\setlength{\textwidth}{\panelsize}% DoseDist.tex sizes the dose slice with \textwidth'
        '\input{DoseDist.tex}%'
-       '\hspace{0.3cm}%'
+       '\hspace{0.2cm}%'
        '\begin{tikzpicture}'
        '\begin{axis}['
        '    scale only axis, width=\panelsize, height=\panelsize,'
        '    xlabel={Dose [Gy]}, ylabel={Volume [\%]},'
-       '    xmin=0, xmax=20, ymin=0, ymax=100,'
+       '    xmin=0, xmax=20, ymin=0, ymax=105, ytick={0,20,...,100},'
        '    grid=major,'
-       '    legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, font=\footnotesize, draw=none, /tikz/every even column/.append style={column sep=0.3cm}},'
+       '    every axis plot post/.append style={line width=1pt}, % thinner DVH lines (overrides the 2pt in the dvh files)'
+       '    legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, font=\footnotesize, draw=none,'
+       '                  /tikz/every even column/.append style={column sep=0.3cm}},'
        '    legend cell align=left,'
        ']'
       };
