@@ -19,6 +19,24 @@ classdef matRad_TopasMCEngine < DoseEngines.matRad_MonteCarloEngineAbstract
     %       pln.propDoseCalc.emRangeMax = 12000; % MeV
     %       pln.propDoseCalc.emBinsPerDecade = []; % TOPAS default
     %
+    %   Photons (beamProfile 'photonBeamlet', the default for photons):
+    %
+    %   - every bixel is a divergent square beamlet from the focal point
+    %     (the nozzle sits at the source, SAD from the isocenter) that
+    %     covers the bixel (bixelWidth x bixelWidth) in the isocenter
+    %     plane. It is realized as a fully correlated BiGaussian emittance
+    %     source on a plane photonSourcePlaneDistance below the focal point
+    %     with a rectangular position cutoff, as in pyRadPlan.
+    %   - the photon energies are sampled from the central axis spectrum
+    %     of energySpectrum (see matRad_FluenceSpectrum.create), or, if it
+    %     is empty, of machine.data.energySpectrum; machines without
+    %     spectrum use the generic Ali-Rogers spectrum of their nominal
+    %     energy (as the collapsed cone engine). The spectrum is the same
+    %     for all bixels, i.e. there is no off-axis softening::
+    %
+    %       pln.propDoseCalc.engine = 'TOPAS';
+    %       pln.propDoseCalc.energySpectrum = 'mySpectrum.spectrum'; % optional
+    %
     % References
     %
     % %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -39,7 +57,7 @@ classdef matRad_TopasMCEngine < DoseEngines.matRad_MonteCarloEngineAbstract
         name = 'TOPAS'
         shortName = 'TOPAS'
 
-        defaultPhotonBeamProfile = 'uniform'
+        defaultPhotonBeamProfile = 'photonBeamlet'
         defaultParticleBeamProfile = 'biGaussian'
     end
 
@@ -83,6 +101,11 @@ classdef matRad_TopasMCEngine < DoseEngines.matRad_MonteCarloEngineAbstract
         beamProfile = 'biGaussian'  % 'biGaussian' (emittance); 'simple'
 
         useEnergySpectrum = false
+
+        % Photons: source spectrum (see matRad_FluenceSpectrum.create), empty: machine.data.energySpectrum
+        energySpectrum = []
+        photonSourcePlaneDistance = 10  % [mm] distance of the photonBeamlet source plane from the focal point
+        photonCutoffToSigma = 0.1  % position cutoff / Gaussian sigma of the photonBeamlet source (flat profile)
 
         % Not yet implemented
         % beamletMode = false; %In beamlet mode simulation will be performed for a dose influence matrix (i.e., each beamlet simulates numHistories beamlets)
@@ -158,6 +181,7 @@ classdef matRad_TopasMCEngine < DoseEngines.matRad_MonteCarloEngineAbstract
                              'beam_uniform', 'beamSetup/TOPAS_beamSetup_uniform.txt.in', ...
                              'beam_mlc', 'beamSetup/TOPAS_beamSetup_mlc.txt.in', ...
                              'beam_biGaussian', 'beamSetup/TOPAS_beamSetup_biGaussian.txt.in', ...
+                             'beam_photonBeamlet', 'beamSetup/TOPAS_beamSetup_photonBeamlet.txt.in', ...
                              'beam_generic', 'beamSetup/TOPAS_beamSetup_generic.txt.in', ...
                              ... % Schneier Converter
                              ... % Defined Materials
@@ -542,8 +566,11 @@ classdef matRad_TopasMCEngine < DoseEngines.matRad_MonteCarloEngineAbstract
                 end
             end
 
+            % shape based photon beams (one ray carrying the apertures as
+            % bixels) need one energy per shape; beamlet fields have one
+            % bixel per ray and keep their energies
             for i = 1:numel(stf)
-                if strcmp(stf(i).radiationMode, 'photons')
+                if strcmp(stf(i).radiationMode, 'photons') && isfield(stf(i).ray, 'shapes')
                     stf(i).ray.energy = stf(i).ray.energy .* ones(size(w));
                 end
             end
@@ -1309,6 +1336,49 @@ classdef matRad_TopasMCEngine < DoseEngines.matRad_MonteCarloEngineAbstract
             % fprintf(fID,'includeFile = %s/TOPAS_scorer_surfaceIC.txt\n',obj.thisFolder);
         end
 
+        function spectrum = getPhotonSpectrum(obj, machine)
+            % Binned central axis photon spectrum (bin centers energy [MeV]
+            % and photon fluence per bin) of energySpectrum, or of the
+            % machine if energySpectrum is empty, for the photonBeamlet source
+            matRad_cfg = MatRad_Config.instance();
+            [spectrumModel, msg] = DoseEngines.matRad_PhotonCollapsedConeEngine.getEnergySpectrum(obj.energySpectrum, machine);
+            if isempty(spectrumModel)
+                matRad_cfg.dispError('TOPAS photon source: %s', msg);
+            elseif ~isempty(msg)
+                matRad_cfg.dispInfo('TOPAS photon source: %s\n', msg);
+            end
+            spectrum = spectrumModel.getBinnedSpectrum(0);
+            keep = spectrum.fluence > 0;
+            spectrum.energy = spectrum.energy(keep);
+            spectrum.fluence = spectrum.fluence(keep) / sum(spectrum.fluence(keep));
+        end
+
+        function beamSetup = fillPhotonBeamletTemplate(obj, template, bixelWidth, SAD, spectrum)
+            % Fills the placeholders ${...} of the photonBeamlet beam setup
+            % template for a field: a fully correlated BiGaussian emittance
+            % source on a plane photonSourcePlaneDistance below the focal
+            % point (every photon points back to the focal point) with a
+            % rectangular position cutoff whose projection is the bixel
+            % square in the isocenter plane, and the discrete photon energy
+            % spectrum. The Gaussian sigma is 1/photonCutoffToSigma times the
+            % cutoff, so the truncated profile is flat; the bixel footprint is
+            % exact on the central ray of a beamlet.
+            planeDist = obj.photonSourcePlaneDistance;
+            cutoff = bixelWidth / 2 * planeDist / SAD;
+            sigma = cutoff / obj.photonCutoffToSigma;
+            values = {'sourcePlaneDistance', sprintf('%.8g', planeDist)
+                      'cutoff', sprintf('%.8g', cutoff)
+                      'sigma', sprintf('%.8g', sigma)
+                      'sigmaPrime', sprintf('%.8g', sigma / planeDist)
+                      'numEnergies', sprintf('%d', numel(spectrum.energy))
+                      'energies', strtrim(sprintf('%.6g ', spectrum.energy))
+                      'weights', strtrim(sprintf('%.6g ', spectrum.fluence))};
+            beamSetup = template;
+            for v = 1:size(values, 1)
+                beamSetup = strrep(beamSetup, ['${' values{v, 1} '}'], values{v, 2});
+            end
+        end
+
         function writeFieldHeader(obj, fID, ctScen, beamIx)
             % TODO: Insert documentation
             matRad_cfg = MatRad_Config.instance(); % Instance of matRad configuration class
@@ -1807,6 +1877,18 @@ classdef matRad_TopasMCEngine < DoseEngines.matRad_MonteCarloEngineAbstract
                     TOPAS_beamSetup = fileread(fname);
                     matRad_cfg.dispInfo('Reading ''%s'' Beam Characteristics from ''%s''\n', obj.beamProfile, fname);
 
+                case 'photonBeamlet'
+                    if ~isPhoton
+                        matRad_cfg.dispError('Beam profile ''photonBeamlet'' is only available for photons.');
+                    end
+                    if ~obj.pencilBeamScanning
+                        matRad_cfg.dispError('Beam profile ''photonBeamlet'' needs pencilBeamScanning to aim the beamlets.');
+                    end
+                    fname = fullfile(obj.topasFolder, obj.infilenames.beam_photonBeamlet);
+                    TOPAS_beamSetup = fileread(fname);
+                    photonSpectrum = obj.getPhotonSpectrum(obj.machine);
+                    matRad_cfg.dispInfo('Reading ''%s'' Beam Characteristics from ''%s''\n', obj.beamProfile, fname);
+
                 case 'uniform'
                     fname = fullfile(obj.topasFolder, obj.infilenames.beam_uniform);
                     TOPAS_beamSetup = fileread(fname);
@@ -2033,7 +2115,7 @@ classdef matRad_TopasMCEngine < DoseEngines.matRad_MonteCarloEngineAbstract
                 end
 
                 % NozzleAxialDistance
-                if isPhoton
+                if isPhoton && ~strcmp(obj.beamProfile, 'photonBeamlet')
                     fprintf(fileID, 'd:Ge/Nozzle/TransZ = -%f mm\n', stf(beamIx).SCD + 40); % Phasespace hardcorded in front of MLC at SSD 46 cm
                 else
                     fprintf(fileID, 'd:Ge/Nozzle/TransZ = -%f mm\n', nozzleToAxisDistance);
@@ -2310,7 +2392,11 @@ classdef matRad_TopasMCEngine < DoseEngines.matRad_MonteCarloEngineAbstract
                 end
 
                 % Write previously beam profile
-                fprintf(fileID, '%s\n', TOPAS_beamSetup);
+                if strcmp(obj.beamProfile, 'photonBeamlet')
+                    fprintf(fileID, '%s\n', obj.fillPhotonBeamletTemplate(TOPAS_beamSetup, stf(beamIx).bixelWidth, SAD, photonSpectrum));
+                else
+                    fprintf(fileID, '%s\n', TOPAS_beamSetup);
+                end
 
                 % Write MLC if available
                 if isfield(stf(beamIx).ray, 'shapes')

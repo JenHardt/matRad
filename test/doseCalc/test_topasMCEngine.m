@@ -408,3 +408,55 @@ for s = 1:size(settings, 1)
     end
     rmdir(folderName, 's'); % clean up
 end
+
+function test_topasPhotonBeamlet
+% Photon beamlet fields (several rays per beam) are written with the
+% photonBeamlet source: nozzle at the focal point, divergent square beamlets
+% of bixelWidth at the isocenter and the central axis spectrum of the machine
+% or of pln.propDoseCalc.energySpectrum
+matRad_cfg = MatRad_Config.instance();
+
+if moxunit_util_platform_is_octave
+    confirm_recursive_rmdir(false, 'local');
+end
+
+load('photons_testData.mat');
+pln.bioModel = matRad_bioModel('photons', 'none');
+assertTrue(any([stf.numOfRays] > 1));
+machine = matRad_loadMachine(pln);
+mohan6File = fullfile(matRad_cfg.matRadRoot, 'thirdParty', 'ompMC', 'spectra', 'mohan6.spectrum');
+
+spectra = {[], machine.data.energySpectrum; mohan6File, mohan6File};
+for s = 1:size(spectra, 1)
+    pln.propDoseCalc = struct('engine', 'TOPAS', 'externalCalculation', 'write', 'numHistoriesDirect', 1e6);
+    if ~isempty(spectra{s, 1})
+        pln.propDoseCalc.energySpectrum = spectra{s, 1};
+    end
+    matRad_calcDoseForward(ct, cst, stf, pln, ones(1, sum([stf(:).totalNumOfBixels])));
+
+    expected = matRad_FluenceSpectrum.create(spectra{s, 2}).getBinnedSpectrum(0);
+    keep = expected.fluence > 0;
+
+    folderName = [matRad_cfg.primaryUserFolder filesep 'TOPAS' filesep];
+    folderName = [folderName stf(1).radiationMode, '_', stf(1).machine, '_', datestr(now, 'dd-mm-yy')];
+    for j = 1:numel(stf)
+        fileText = fileread([folderName filesep 'beamSetup_matRad_plan_field' num2str(j) '.txt']);
+        assertEqual(helper_topasValues(fileText, 'd:Ge/Nozzle/TransZ'), -stf(j).SAD);
+        assertElementsAlmostEqual(helper_topasValues(fileText, 'd:So/PencilBeam/BeamPositionCutoffX'), ...
+                                  stf(j).bixelWidth / 2 * 10 / stf(j).SAD, 'relative', 1e-6);
+        angles = helper_topasValues(fileText, 'dv:Tf/Beam/AngleX/Values');
+        assertEqual(angles(1), stf(j).totalNumOfBixels);
+        energies = helper_topasValues(fileText, 'dv:So/PencilBeam/BeamEnergySpectrumValues');
+        weights = helper_topasValues(fileText, 'uv:So/PencilBeam/BeamEnergySpectrumWeights');
+        assertEqual(energies(1), nnz(keep));
+        assertElementsAlmostEqual(energies(2:end), expected.energy(keep), 'relative', 1e-5);
+        assertElementsAlmostEqual(weights(2:end), expected.fluence(keep) / sum(expected.fluence(keep)), 'relative', 1e-5, 1e-9);
+    end
+    rmdir(folderName, 's'); % clean up
+end
+
+function values = helper_topasValues(fileText, parameter)
+% numeric values of a TOPAS parameter line (count first for vectors)
+line = regexp(fileText, ['(?m)^' regexptranslate('escape', parameter) '\s*=\s*([^\r\n]*)'], 'tokens', 'once');
+assertFalse(isempty(line));
+values = sscanf(line{1}, '%f')';

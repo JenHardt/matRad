@@ -198,6 +198,13 @@ Property               Default     TOPAS parameter                    Descriptio
     pln.propDoseCalc.emRangeMax = 12000;    % MeV
     pln.propDoseCalc.emBinsPerDecade = [];  % use the TOPAS default
 
+For photons, :class:`DoseEngines.matRad_TopasMCEngine` simulates every bixel as a divergent square beamlet from the focal point that covers the bixel in the isocenter plane (beam profile ``'photonBeamlet'``, the default for photons). The photon energies are sampled from the central axis spectrum of ``pln.propDoseCalc.energySpectrum`` or, if it is not given, of ``machine.data.energySpectrum``, the same spectrum the collapsed cone engine uses; there is no off-axis softening. Shaped fields can still be simulated through the linac head phase space (``beamProfile = 'phasespace'``).
+
+.. code-block:: matlab
+
+    pln.propDoseCalc.engine = 'TOPAS';
+    pln.propDoseCalc.energySpectrum = 'mySpectrum.spectrum'; % optional, default: machine spectrum
+
 Approximations
 ##############
 
