@@ -426,7 +426,8 @@ assertTrue(any([stf.numOfRays] > 1));
 machine = matRad_loadMachine(pln);
 mohan6File = fullfile(matRad_cfg.matRadRoot, 'thirdParty', 'ompMC', 'spectra', 'mohan6.spectrum');
 
-spectra = {[], machine.data.energySpectrum; mohan6File, mohan6File};
+machineSpectrum = matRad_FluenceSpectrum.fromMachine(machine, 'total');
+spectra = {[], machineSpectrum; mohan6File, matRad_FluenceSpectrum.create(mohan6File)};
 for s = 1:size(spectra, 1)
     pln.propDoseCalc = struct('engine', 'TOPAS', 'externalCalculation', 'write', 'numHistoriesDirect', 1e6);
     if ~isempty(spectra{s, 1})
@@ -434,7 +435,7 @@ for s = 1:size(spectra, 1)
     end
     matRad_calcDoseForward(ct, cst, stf, pln, ones(1, sum([stf(:).totalNumOfBixels])));
 
-    expected = matRad_FluenceSpectrum.create(spectra{s, 2}).getBinnedSpectrum(0);
+    expected = spectra{s, 2}.getBinnedSpectrum(0);
     keep = expected.fluence > 0;
 
     folderName = [matRad_cfg.primaryUserFolder filesep 'TOPAS' filesep];

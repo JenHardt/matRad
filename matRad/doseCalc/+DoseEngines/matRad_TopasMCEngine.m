@@ -29,7 +29,7 @@ classdef matRad_TopasMCEngine < DoseEngines.matRad_MonteCarloEngineAbstract
     %     with a rectangular position cutoff, as in pyRadPlan.
     %   - the photon energies are sampled from the central axis spectrum
     %     of energySpectrum (see matRad_FluenceSpectrum.create), or, if it
-    %     is empty, of machine.data.energySpectrum; machines without
+    %     is empty, of machine.data.spectra.total; machines without
     %     spectrum use the generic Ali-Rogers spectrum of their nominal
     %     energy (as the collapsed cone engine). The spectrum is the same
     %     for all bixels, i.e. there is no off-axis softening::
@@ -102,7 +102,7 @@ classdef matRad_TopasMCEngine < DoseEngines.matRad_MonteCarloEngineAbstract
 
         useEnergySpectrum = false
 
-        % Photons: source spectrum (see matRad_FluenceSpectrum.create), empty: machine.data.energySpectrum
+        % Photons: source spectrum (see matRad_FluenceSpectrum.create), empty: machine.data.spectra.total
         energySpectrum = []
         photonSourcePlaneDistance = 10  % [mm] distance of the photonBeamlet source plane from the focal point
         photonCutoffToSigma = 0.1  % position cutoff / Gaussian sigma of the photonBeamlet source (flat profile)
