@@ -384,7 +384,11 @@ classdef (Abstract) matRad_FluenceSpectrum < handle
 
         function writeEgsnrcSpectrum(this, fileName, offAxisAngle, energyEdges)
             % Writes the binned spectrum as EGSnrc spectrum file (counts
-            % per bin), e.g. as source spectrum for Monte Carlo engines
+            % per bin), e.g. as source spectrum for Monte Carlo engines.
+            % The values are separated by blanks, which EGSnrc and the
+            % spectrum reader of ompMC (spectrumFile of
+            % DoseEngines.matRad_PhotonOmpMCEngine) accept; ompMC cannot
+            % read comma separated values.
             if nargin < 3
                 offAxisAngle = 0;
             end
@@ -408,8 +412,8 @@ classdef (Abstract) matRad_FluenceSpectrum < handle
                 position = sprintf('%g deg off axis', spectrum.offAxisAngle);
             end
             fprintf(fid, '%s, %s (%s), plane %s, %s (matRad)\n', this.name, this.particle, this.component, plane, position);
-            fprintf(fid, '%d, %.8g, 0\n', numel(spectrum.fluence), spectrum.energyEdges(1));
-            fprintf(fid, '%.8g, %.10g\n', [spectrum.energyEdges(2:end); spectrum.fluence]);
+            fprintf(fid, '%d %.8g 0\n', numel(spectrum.fluence), spectrum.energyEdges(1));
+            fprintf(fid, '%.8g %.10g\n', [spectrum.energyEdges(2:end); spectrum.fluence]);
         end
 
         function s = struct(this)

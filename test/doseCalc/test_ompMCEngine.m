@@ -130,3 +130,36 @@ resultGUI = matRad_calcDoseForward(ct, cst, stf, pln, w);
 
 assertEqual(size(resultGUI.physicalDose), ct.cubeDim);
 assertElementsAlmostEqual(resultGUI.physicalDose_beam1, resultGUI.physicalDose, 'relative', 1e-6, 1e-6);
+
+function test_ompMCSpectrumFile
+% the source spectrum is read from pln.propDoseCalc.spectrumFile, by default
+% from the Mohan 6 MV spectrum shipped with ompMC
+[ct, cst, stf, pln] = helper_setupTwoBeamPlan(0);
+w = ones(sum([stf.totalNumOfBixels]), 1);
+
+engine = DoseEngines.matRad_PhotonOmpMCEngine(pln);
+assertTrue(isempty(engine.spectrumFile));
+engine.calcDoseForward(ct, cst, stf, w);
+[~, name, ext] = fileparts(engine.ompMCoptions.spectrumFile);
+assertEqual([name ext], 'mohan6.spectrum');
+
+% spectrum of the machine, written as EGSnrc spectrum file
+machine = matRad_loadMachine(pln);
+spectrum = matRad_FluenceSpectrum.create(machine.data.energySpectrum);
+fileName = fullfile(helper_temporaryFolder('matRad_test_ompMC'), 'machine.spectrum');
+spectrum.writeEgsnrcSpectrum(fileName);
+
+pln.propDoseCalc.spectrumFile = fileName;
+engine = DoseEngines.matRad_PhotonOmpMCEngine(pln);
+assertEqual(engine.spectrumFile, fileName);
+result = engine.calcDoseForward(ct, cst, stf, w);
+assertEqual(engine.ompMCoptions.spectrumFile, fileName);
+assertTrue(all(isfinite(result.physicalDose(:))));
+assertTrue(max(result.physicalDose(:)) > 0);
+
+function test_ompMCSpectrumFileNotFound
+[ct, cst, stf, pln] = helper_setupTwoBeamPlan(0);
+pln.propDoseCalc.spectrumFile = fullfile(helper_temporaryFolder('matRad_test_ompMC'), 'noSuchFile.spectrum');
+engine = DoseEngines.matRad_PhotonOmpMCEngine(pln);
+w = ones(sum([stf.totalNumOfBixels]), 1);
+assertExceptionThrown(@() engine.calcDoseForward(ct, cst, stf, w));

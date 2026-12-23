@@ -314,6 +314,10 @@ data = matRad_readEgsnrcSpectrum(fileName);
 binned = spectrum.getBinnedSpectrum(5);
 assertElementsAlmostEqual(data.energyEdges, binned.energyEdges, 'relative', 1e-7);
 assertElementsAlmostEqual(data.fluence, binned.fluence, 'relative', 1e-8);
+% blank separated values: ompMC parses the header and the bins with sscanf
+lines = regexp(fileread(fileName), '\r?\n', 'split');
+assertElementsAlmostEqual(sscanf(lines{2}, '%f')', [numel(binned.fluence) binned.energyEdges(1) 0], 'relative', 1e-7);
+assertElementsAlmostEqual(sscanf(lines{3}, '%f')', [binned.energyEdges(2) binned.fluence(1)], 'relative', 1e-7);
 
 function test_invalidBinning
 spectrum = helper_fippel();

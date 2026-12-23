@@ -86,6 +86,17 @@ The dose delivered to a certain voxel *i* from bixel *j* is stored as dose influ
 
 An experimental Monte Carlo dose engine based on a the reimplementation `ompMC <https://github.com/edoerner/ompMC>`_ of the `EGSnrc <https://www.irs.inms.nrc.ca/EGSnrc/>`_ Monte Carlo code by Edgardo Doerner is available in :class:`DoseEngines.matRad_PhotonOmpMCEngine` class. It is not yet fully functional, especially the source characteristics are not fully compatible with the machine files / base data.
 
+By default ompMC samples the source photons from the Mohan et al. 6 MV spectrum shipped with ompMC, independent of the machine. ``pln.propDoseCalc.spectrumFile`` selects another EGSnrc spectrum file, e.g. the spectrum of the machine written with :meth:`matRad_FluenceSpectrum.writeEgsnrcSpectrum`:
+
+.. code-block:: matlab
+
+    machine = matRad_loadMachine(pln);
+    spectrum = matRad_FluenceSpectrum.create(machine.data.energySpectrum);
+    spectrum.writeEgsnrcSpectrum(fileName); % central axis spectrum
+    pln.propDoseCalc.spectrumFile = fileName;
+
+The ompMC source has no off-axis softening, so the central axis spectrum is used across the whole field.
+
 Collapsed Cone Convolution
 ##########################
 

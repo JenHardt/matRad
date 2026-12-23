@@ -3,6 +3,15 @@ classdef matRad_PhotonOmpMCEngine < DoseEngines.matRad_MonteCarloEngineAbstract
     % for more information see superclass
     % DoseEngines.matRad_MonteCarloEngineAbstract
     %
+    % The photon energy spectrum of the source is read from an EGSnrc
+    % spectrum file (spectrumFile, also settable as
+    % pln.propDoseCalc.spectrumFile). By default the Mohan et al. 6 MV
+    % spectrum shipped with ompMC (thirdParty/ompMC/spectra/mohan6.spectrum)
+    % is used, independent of the machine. To use the spectrum of the
+    % machine, write it with matRad_FluenceSpectrum.writeEgsnrcSpectrum,
+    % e.g. matRad_FluenceSpectrum.create(machine.data.energySpectrum)
+    % .writeEgsnrcSpectrum(fileName). The source has no off-axis softening.
+    %
     % %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     %
     % Copyright 2019-2026 the matRad development team.
@@ -32,6 +41,8 @@ classdef matRad_PhotonOmpMCEngine < DoseEngines.matRad_MonteCarloEngineAbstract
         absCalibrationFactor = 3.49056 * 1e12  % Approximate!
 
         omcFolder
+
+        spectrumFile = ''  % EGSnrc spectrum file of the source photons, empty: mohan6.spectrum of ompMC
     end
 
     properties (SetAccess = protected, GetAccess = public)
@@ -296,7 +307,7 @@ classdef matRad_PhotonOmpMCEngine < DoseEngines.matRad_MonteCarloEngineAbstract
             obj.ompMCoptions.randomSeeds = [97 33];
 
             % start source definition
-            obj.ompMCoptions.spectrumFile       = [obj.omcFolder filesep 'spectra' filesep 'mohan6.spectrum'];
+            obj.ompMCoptions.spectrumFile       = obj.getSpectrumFile();
             obj.ompMCoptions.monoEnergy         = 0.1;
             obj.ompMCoptions.charge             = 0;
             obj.ompMCoptions.sourceGeometry     = 'gaussian';
@@ -315,6 +326,26 @@ classdef matRad_PhotonOmpMCEngine < DoseEngines.matRad_MonteCarloEngineAbstract
 
             % Output folders
             obj.ompMCoptions.outputFolder = [obj.omcFolder filesep 'output' filesep];
+        end
+
+        function fileName = getSpectrumFile(obj)
+            % EGSnrc spectrum file passed to ompMC: spectrumFile, or the
+            % Mohan 6 MV spectrum of ompMC if it is empty
+            if isempty(obj.spectrumFile)
+                fileName = [obj.omcFolder filesep 'spectra' filesep 'mohan6.spectrum'];
+                return
+            end
+            matRad_cfg = MatRad_Config.instance();
+            fileName = obj.spectrumFile;
+            if isa(fileName, 'string')
+                fileName = char(fileName);
+            end
+            if ~ischar(fileName)
+                matRad_cfg.dispError('The ompMC spectrumFile has to be a file name.');
+            end
+            if exist(fileName, 'file') ~= 2
+                matRad_cfg.dispError('ompMC spectrum file ''%s'' not found.', fileName);
+            end
         end
 
         function sigmaGauss = getSourceWidthFromPenumbra(obj)
