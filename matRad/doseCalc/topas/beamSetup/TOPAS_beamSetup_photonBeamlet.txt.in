@@ -1,0 +1,28 @@
+s:Ge/BeamSpot/Parent = "Nozzle"
+s:Ge/BeamSpot/Type = "Group"
+d:Ge/BeamSpot/TransX = Tf/Beam/PosX/Value mm
+d:Ge/BeamSpot/TransY = Tf/Beam/PosY/Value mm
+d:Ge/BeamSpot/TransZ = ${sourcePlaneDistance} mm
+
+s:So/PencilBeam/Type = "Emittance"
+s:So/PencilBeam/Distribution = "BiGaussian"
+s:So/PencilBeam/Component = "BeamSpot"
+s:So/PencilBeam/BeamParticle = Sim/ParticleName
+i:So/PencilBeam/NumberOfHistoriesInRun = Tf/Beam/Current/Value
+
+# fully correlated: every photon points back to the focal point
+u:So/PencilBeam/CorrelationX = 1
+u:So/PencilBeam/CorrelationY = 1
+d:So/PencilBeam/SigmaX = ${sigma} mm
+d:So/PencilBeam/SigmaY = ${sigma} mm
+u:So/PencilBeam/SigmaXprime = ${sigmaPrime}
+u:So/PencilBeam/SigmaYprime = ${sigmaPrime}
+
+# rectangular cutoff: the bixel square in the isocenter plane
+s:So/PencilBeam/BeamPositionCutoffShape = "Rectangle"
+d:So/PencilBeam/BeamPositionCutoffX = ${cutoff} mm
+d:So/PencilBeam/BeamPositionCutoffY = ${cutoff} mm
+
+s:So/PencilBeam/BeamEnergySpectrumType = "Discrete"
+dv:So/PencilBeam/BeamEnergySpectrumValues = ${numEnergies} ${energies} MeV
+uv:So/PencilBeam/BeamEnergySpectrumWeights = ${numEnergies} ${weights}
